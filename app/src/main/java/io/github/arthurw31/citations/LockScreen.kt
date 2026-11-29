@@ -53,6 +53,10 @@ object Photo {
         return list.firstOrNull { it.name == name } ?: list.firstOrNull()
     }
 
+    /** Dernier jour où la photo a été changée automatiquement. */
+    fun lastDay(ctx: Context): String? = prefs(ctx).getString("lastDay", null)
+    fun setLastDay(ctx: Context, day: String) = prefs(ctx).edit().putString("lastDay", day).apply()
+
     fun select(ctx: Context, name: String) {
         prefs(ctx).edit().putString("current", name).apply()
     }
@@ -160,7 +164,6 @@ object Engine {
     fun next(ctx: Context): ApplyResult {
         QuoteRepository(ctx).next(manualType(ctx)) ?: return ApplyResult.NoQuote
         markCurrentSlot(ctx)
-        if (SettingsStore(ctx).rotatePhotos) Photo.advance(ctx)
         return apply(ctx)
     }
 
@@ -179,12 +182,30 @@ object Engine {
     /** Appelé régulièrement en arrière-plan : change l'élément quand on entre dans un nouveau créneau. */
     fun tick(ctx: Context, force: Boolean = false) {
         val repo = QuoteRepository(ctx)
-        val (key, slot) = Schedule.current(SettingsStore(ctx))
-        if (!force && repo.slotKey == key) return
-        repo.next(slot.word) ?: return
-        repo.slotKey = key
-        if (SettingsStore(ctx).rotatePhotos) Photo.advance(ctx)
-        if (Photo.exists(ctx)) apply(ctx)
+        val settings = SettingsStore(ctx)
+        var changed = false
+
+        // Nouveau mot ou nouvelle citation quand on entre dans un nouveau créneau.
+        val (key, slot) = Schedule.current(settings)
+        if (force || repo.slotKey != key) {
+            if (repo.next(slot.word) != null) {
+                repo.slotKey = key
+                changed = true
+            }
+        }
+
+        // Nouvelle photo au hasard une fois par jour, vers 2 h du matin.
+        if (settings.rotatePhotos) {
+            val day = Schedule.photoDay()
+            val last = Photo.lastDay(ctx)
+            if (last != day) {
+                if (last != null) Photo.advance(ctx)
+                Photo.setLastDay(ctx, day)
+                changed = true
+            }
+        }
+
+        if (changed && Photo.exists(ctx)) apply(ctx)
     }
 
     /** Évite un changement immédiat quand on vient de choisir un élément à la main. */
@@ -226,6 +247,16 @@ object Schedule {
         } else list.indexOfLast { it.minuteOfDay <= minute }
         val date = "%04d%02d%02d".format(day.get(Calendar.YEAR), day.get(Calendar.MONTH) + 1, day.get(Calendar.DAY_OF_MONTH))
         return "$date:$index:$q:$w" to list[index]
+    }
+
+    /** Heure du changement quotidien de photo. */
+    const val PHOTO_HOUR = 2
+
+    /** Jour « photo » : il commence à 2 h du matin, pas à minuit. */
+    fun photoDay(now: Calendar = Calendar.getInstance()): String {
+        val c = now.clone() as Calendar
+        c.add(Calendar.HOUR_OF_DAY, -PHOTO_HOUR)
+        return "%04d%02d%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
     }
 
     /** Texte lisible du programme, par exemple « 7 h citation, 10 h mot ». */

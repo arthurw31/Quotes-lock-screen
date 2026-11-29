@@ -52,4 +52,11 @@ class ScheduleTest {
         assertTrue(sn.word)
         assertEquals(Schedule.current(settings, at(12, 23)).first, night)
     }
+
+    @Test
+    fun photoDayStartsAtTwoAm() {
+        assertEquals(Schedule.photoDay(at(12, 23)), Schedule.photoDay(at(13, 1, 59)))
+        assertNotEquals(Schedule.photoDay(at(13, 1, 59)), Schedule.photoDay(at(13, 2, 1)))
+        assertEquals(Schedule.photoDay(at(13, 2, 1)), Schedule.photoDay(at(13, 22)))
+    }
 }

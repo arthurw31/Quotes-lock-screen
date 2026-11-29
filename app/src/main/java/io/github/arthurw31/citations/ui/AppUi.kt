@@ -151,8 +151,8 @@ private fun AppearanceScreen(vm: MainViewModel, state: UiState, preview: android
             }
         }
         if (state.photos.size > 1) {
-            SwitchRow("Changer de photo à chaque nouveau mot", state.rotatePhotos) { vm.setRotatePhotos(it) }
-            Hint("Touche une miniature pour l'afficher maintenant, ou la croix pour la retirer.")
+            SwitchRow("Nouvelle photo au hasard chaque nuit (2 h)", state.rotatePhotos) { vm.setRotatePhotos(it) }
+            Hint("Touche une miniature pour l'afficher maintenant (elle restera jusqu'à la nuit suivante), ou la croix pour la retirer.")
         }
         Hint("Fais glisser ton doigt sur l'aperçu pour déplacer le texte là où il est le plus lisible.")
         if (!state.hasPhoto) {

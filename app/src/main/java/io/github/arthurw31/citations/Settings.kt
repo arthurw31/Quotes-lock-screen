@@ -96,7 +96,7 @@ class SettingsStore(context: Context) {
         get() = p.getInt("wordsPerDay", 4)
         set(v) = p.edit().putInt("wordsPerDay", v).apply()
 
-    /** Changer de photo à chaque nouvel élément affiché. */
+    /** Changer de photo au hasard chaque nuit (vers 2 h). */
     var rotatePhotos: Boolean
         get() = p.getBoolean("rotatePhotos", true)
         set(v) = p.edit().putBoolean("rotatePhotos", v).apply()
