@@ -33,6 +33,10 @@ data class UiState(
     val quotesPerDay: Int = 2,
     val wordsPerDay: Int = 4,
     val hasPhoto: Boolean = false,
+    /** Noms des photos de fond, et celle affichée en ce moment. */
+    val photos: List<String> = emptyList(),
+    val currentPhoto: String? = null,
+    val rotatePhotos: Boolean = true,
     val current: Quote? = null,
     val info: QuotesInfo? = null,
     val history: List<HistoryEntry> = emptyList(),
@@ -61,6 +65,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val messages: SharedFlow<String> = _messages
 
     @Volatile private var previewPhoto: Bitmap? = null
+    @Volatile private var previewPhotoName: String? = null
+
+    /** Miniatures des photos, chargées en petit pour la rangée de l'onglet Apparence. */
+    private val _thumbs = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+    val thumbs: StateFlow<Map<String, Bitmap>> = _thumbs
 
     // Les demandes d'aperçu sont fusionnées : pendant un glissement, on dessine toujours
     // l'état le plus récent sans interrompre le dessin en cours (rendu fluide).
@@ -74,6 +83,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Engine.markCurrentSlot(ctx)
             }
             refreshNow()
+            loadThumbs()
             requestPreview()
         }
     }
@@ -91,6 +101,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 quotesPerDay = settings.quotesPerDay,
                 wordsPerDay = settings.wordsPerDay,
                 hasPhoto = Photo.exists(ctx),
+                photos = Photo.all(ctx).map { it.name },
+                currentPhoto = Photo.current(ctx)?.name,
+                rotatePhotos = settings.rotatePhotos,
                 current = repo.current(),
                 info = repo.info(),
                 history = repo.history(),
@@ -122,7 +135,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val size = Screen.size(ctx)
                 val w = 600
                 val h = w * size.height / size.width
-                val photo = previewPhoto ?: (Photo.load(ctx, 4) ?: QuoteRenderer.placeholder(w, h)).also { previewPhoto = it }
+                val file = Photo.current(ctx)
+                if (file?.name != previewPhotoName) {
+                    previewPhoto = null
+                    previewPhotoName = file?.name
+                }
+                val photo = previewPhoto ?: (Photo.load(ctx, 4, file) ?: QuoteRenderer.placeholder(w, h)).also { previewPhoto = it }
                 _preview.value = QuoteRenderer.render(photo, quote, state.appearance, w, h)
             }
         }
@@ -145,15 +163,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         settings.saveAppearance(_ui.value.appearance)
     }
 
-    fun pickPhoto(uri: Uri) = work {
-        if (Photo.import(ctx, uri)) {
-            previewPhoto = null
-            refreshNow()
-            requestPreview()
-            say("Photo enregistrée. Règle l'apparence, puis appuie sur Appliquer.")
-        } else {
-            say("Impossible de lire cette image.")
+    /** Ajoute une ou plusieurs photos (par exemple toutes tes photos de Shanghai). */
+    fun addPhotos(uris: List<Uri>) = work {
+        val ok = uris.count { Photo.import(ctx, it) }
+        loadThumbs()
+        requestPreview()
+        when {
+            ok == 0 -> say("Impossible de lire ces images.")
+            ok == 1 -> say("Photo ajoutée.")
+            else -> say("$ok photos ajoutées.")
         }
+    }
+
+    /** Choisit la photo affichée maintenant (aperçu), à appliquer ensuite. */
+    fun selectPhoto(name: String) = work {
+        Photo.select(ctx, name)
+        refreshNow()
+        requestPreview()
+    }
+
+    fun removePhoto(name: String) = work {
+        Photo.remove(ctx, name)
+        refreshNow()
+        loadThumbs()
+        requestPreview()
+    }
+
+    fun setRotatePhotos(on: Boolean) = work {
+        settings.rotatePhotos = on
+    }
+
+    private fun loadThumbs() {
+        val names = Photo.all(ctx)
+        val current = _thumbs.value
+        _thumbs.value = names.associate { f -> f.name to (current[f.name] ?: Photo.load(ctx, 16, f)) }
+            .filterValues { it != null }.mapValues { it.value!! }
     }
 
     fun applyNow() = work {

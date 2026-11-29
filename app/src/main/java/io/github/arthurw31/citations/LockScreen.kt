@@ -23,13 +23,56 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
 
-/** Ta photo de fond, copiée dans l'appli (aucune permission d'accès aux fichiers nécessaire). */
+/**
+ * Tes photos de fond, copiées dans l'appli (aucune permission d'accès aux fichiers nécessaire).
+ * Il peut y en avoir plusieurs : l'appli en change à chaque nouvel élément affiché.
+ */
 object Photo {
     private const val MAX_SIDE = 3200
 
-    fun file(ctx: Context) = File(ctx.filesDir, "photo.jpg")
+    private fun dir(ctx: Context) = File(ctx.filesDir, "photos").apply { mkdirs() }
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("photos", Context.MODE_PRIVATE)
 
-    fun exists(ctx: Context) = file(ctx).exists()
+    /** Reprend l'ancienne photo unique (versions précédentes) comme première photo de la liste. */
+    private fun migrate(ctx: Context) {
+        val old = File(ctx.filesDir, "photo.jpg")
+        if (old.exists()) old.renameTo(File(dir(ctx), "0000000000000.jpg"))
+    }
+
+    fun all(ctx: Context): List<File> {
+        migrate(ctx)
+        return dir(ctx).listFiles { f -> f.name.endsWith(".jpg") }?.sortedBy { it.name } ?: emptyList()
+    }
+
+    fun exists(ctx: Context) = all(ctx).isNotEmpty()
+
+    /** Photo affichée en ce moment (la première si aucune n'a encore été choisie). */
+    fun current(ctx: Context): File? {
+        val list = all(ctx)
+        val name = prefs(ctx).getString("current", null)
+        return list.firstOrNull { it.name == name } ?: list.firstOrNull()
+    }
+
+    fun select(ctx: Context, name: String) {
+        prefs(ctx).edit().putString("current", name).apply()
+    }
+
+    /** Passe à une autre photo, au hasard, sans répéter celles déjà vues avant d'avoir fait le tour. */
+    fun advance(ctx: Context) {
+        val list = all(ctx)
+        if (list.size < 2) return
+        val p = prefs(ctx)
+        val currentName = current(ctx)?.name
+        var seen = p.getStringSet("seen", emptySet())!!.toMutableSet()
+        var pool = list.filter { it.name != currentName && it.name !in seen }
+        if (pool.isEmpty()) {
+            seen = mutableSetOf()
+            pool = list.filter { it.name != currentName }
+        }
+        val next = pool.random()
+        seen += next.name
+        p.edit().putString("current", next.name).putStringSet("seen", seen).apply()
+    }
 
     fun import(ctx: Context, uri: Uri): Boolean = runCatching {
         val source = ImageDecoder.createSource(ctx.contentResolver, uri)
@@ -41,20 +84,26 @@ object Photo {
                 decoder.setTargetSize((info.size.width * f).toInt(), (info.size.height * f).toInt())
             }
         }
-        val tmp = File(ctx.filesDir, "photo.tmp")
-        tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        val name = "%013d%04d.jpg".format(System.currentTimeMillis(), (0..9999).random())
+        val tmp = File(dir(ctx), "$name.tmp")
+        tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
         bmp.recycle()
-        tmp.renameTo(file(ctx))
+        tmp.renameTo(File(dir(ctx), name))
     }.getOrDefault(false)
 
-    fun load(ctx: Context, sampleSize: Int = 1): Bitmap? {
-        val f = file(ctx)
-        if (!f.exists()) return null
+    fun remove(ctx: Context, name: String) {
+        if (current(ctx)?.name == name) advance(ctx)
+        File(dir(ctx), name).delete()
+        if (prefs(ctx).getString("current", null) == name) prefs(ctx).edit().remove("current").apply()
+    }
+
+    fun load(ctx: Context, sampleSize: Int = 1, file: File? = current(ctx)): Bitmap? {
+        if (file == null || !file.exists()) return null
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        return BitmapFactory.decodeFile(f.absolutePath, opts)
+        return BitmapFactory.decodeFile(file.absolutePath, opts)
     }
 }
 
@@ -111,6 +160,7 @@ object Engine {
     fun next(ctx: Context): ApplyResult {
         QuoteRepository(ctx).next(manualType(ctx)) ?: return ApplyResult.NoQuote
         markCurrentSlot(ctx)
+        if (SettingsStore(ctx).rotatePhotos) Photo.advance(ctx)
         return apply(ctx)
     }
 
@@ -133,6 +183,7 @@ object Engine {
         if (!force && repo.slotKey == key) return
         repo.next(slot.word) ?: return
         repo.slotKey = key
+        if (SettingsStore(ctx).rotatePhotos) Photo.advance(ctx)
         if (Photo.exists(ctx)) apply(ctx)
     }
 

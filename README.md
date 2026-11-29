@@ -23,7 +23,7 @@ Android ne permet pas à une appli d'écrire directement sur l'écran de verroui
 ## 2. Régler l'appli (une seule fois)
 
 1. Ouvre **Citations**.
-2. Onglet **Apparence** : touche **Choisir ma photo** et sélectionne la photo que tu utilises comme fond d'écran.
+2. Onglet **Apparence** : touche **Choisir mes photos** et sélectionne une ou plusieurs photos (par exemple toutes tes photos de voyage). L'appli change de photo à chaque nouvel élément affiché ; une rangée de miniatures permet d'en choisir une ou d'en retirer.
 3. Fais glisser ton doigt sur l'aperçu pour placer la citation à l'endroit le plus lisible de ta photo (la position est retenue). ajuste ensuite la taille, la police, la couleur, l'ombrage autour de la citation et le voile. L'aperçu montre aussi l'horloge pour vérifier que rien ne se chevauche.
 4. Touche **Appliquer**, puis verrouille ton téléphone pour voir le résultat.
 5. Onglet **Citations**, carte « Fonctionnement en arrière-plan » :

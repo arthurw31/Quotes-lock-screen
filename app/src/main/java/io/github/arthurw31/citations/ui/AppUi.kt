@@ -4,6 +4,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -114,9 +120,10 @@ fun CitationsAppUi(vm: MainViewModel) {
 
 @Composable
 private fun AppearanceScreen(vm: MainViewModel, state: UiState, preview: android.graphics.Bitmap?) {
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) vm.pickPhoto(uri)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
+        if (uris.isNotEmpty()) vm.addPhotos(uris)
     }
+    val thumbs by vm.thumbs.collectAsStateWithLifecycle()
     var showClock by rememberSaveable { mutableStateOf(true) }
     val a = state.appearance
     fun set(block: Appearance.() -> Appearance) = vm.updateAppearance(a.block())
@@ -127,21 +134,29 @@ private fun AppearanceScreen(vm: MainViewModel, state: UiState, preview: android
     ) {
         PreviewCard(preview, state.screenRatio, showClock, vm::moveQuote, vm::endMove)
         Spacer(Modifier.height(16.dp))
+        if (state.photos.isNotEmpty()) {
+            PhotoStrip(state, thumbs, onSelect = vm::selectPhoto, onRemove = vm::removePhoto)
+            Spacer(Modifier.height(12.dp))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }) {
                 Icon(Icons.Outlined.Image, null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (state.hasPhoto) "Changer de photo" else "Choisir ma photo")
+                Text(if (state.hasPhoto) "Ajouter des photos" else "Choisir mes photos")
             }
             Button(onClick = vm::applyNow, enabled = state.hasPhoto && !state.busy) {
                 Text("Appliquer")
             }
         }
-        Hint("Fais glisser ton doigt sur l'aperçu pour déplacer la citation là où elle est la plus lisible.")
+        if (state.photos.size > 1) {
+            SwitchRow("Changer de photo à chaque nouveau mot", state.rotatePhotos) { vm.setRotatePhotos(it) }
+            Hint("Touche une miniature pour l'afficher maintenant, ou la croix pour la retirer.")
+        }
+        Hint("Fais glisser ton doigt sur l'aperçu pour déplacer le texte là où il est le plus lisible.")
         if (!state.hasPhoto) {
-            Hint("Commence par choisir la photo que tu utilises comme fond d'écran. L'écran d'accueil ne sera pas modifié.")
+            Hint("Commence par choisir une ou plusieurs photos (tu peux en sélectionner plusieurs d'un coup). L'écran d'accueil ne sera pas modifié.")
         } else {
             Hint("Les réglages sont enregistrés tout de suite. Appuie sur Appliquer pour mettre à jour l'écran de verrouillage.")
         }
@@ -204,6 +219,44 @@ private fun PreviewCard(
             }
         }
     }
+}
+
+/** Rangée de miniatures : la photo affichée est encadrée, la croix la retire. */
+@Composable
+private fun PhotoStrip(
+    state: UiState, thumbs: Map<String, android.graphics.Bitmap>,
+    onSelect: (String) -> Unit, onRemove: (String) -> Unit
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        items(state.photos, key = { it }) { name ->
+            val selected = name == state.currentPhoto
+            Box(
+                Modifier.width(56.dp).aspectRatio(state.screenRatio)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(
+                        if (selected) 3.dp else 0.dp,
+                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        RoundedCornerShape(10.dp)
+                    )
+                    .clickable { onSelect(name) }
+            ) {
+                thumbs[name]?.let {
+                    Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(3.dp).size(20.dp)
+                        .clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.55f))
+                        .clickable { onRemove(name) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.Close, "Retirer", tint = Color.White, modifier = Modifier.size(14.dp))
+                }
+            }
+        }
+    }
+    Text("${state.photos.size} photo" + if (state.photos.size > 1) "s" else "",
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp))
 }
 
 @Composable

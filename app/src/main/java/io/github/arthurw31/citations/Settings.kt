@@ -96,6 +96,11 @@ class SettingsStore(context: Context) {
         get() = p.getInt("wordsPerDay", 4)
         set(v) = p.edit().putInt("wordsPerDay", v).apply()
 
+    /** Changer de photo à chaque nouvel élément affiché. */
+    var rotatePhotos: Boolean
+        get() = p.getBoolean("rotatePhotos", true)
+        set(v) = p.edit().putBoolean("rotatePhotos", v).apply()
+
     var quotesUrl: String
         get() = p.getString("quotesUrl", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_QUOTES_URL
         set(v) = p.edit().putString("quotesUrl", v.trim()).apply()
