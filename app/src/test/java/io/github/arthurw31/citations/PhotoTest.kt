@@ -56,4 +56,12 @@ class PhotoTest {
         assertEquals(1, Photo.all(ctx).size)
         assertNotEquals(current, Photo.current(ctx)!!.name)
     }
+
+    @Test
+    fun appliedPhotoIsRemembered() {
+        val dir = File(ctx.filesDir, "photos")
+        listOf("a.jpg", "b.jpg").forEach { writeJpeg(File(dir, it)) }
+        Photo.setApplied(ctx, "a.jpg")
+        assertEquals("a.jpg", Photo.applied(ctx))
+    }
 }

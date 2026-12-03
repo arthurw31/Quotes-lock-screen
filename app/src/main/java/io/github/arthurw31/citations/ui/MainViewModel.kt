@@ -183,7 +183,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun removePhoto(name: String) = work {
+        val wasOnLockScreen = (Photo.applied(ctx) ?: Photo.current(ctx)?.name) == name
         Photo.remove(ctx, name)
+        // Si c'était la photo de l'écran de verrouillage, on la remplace tout de suite.
+        if (wasOnLockScreen) {
+            if (Photo.exists(ctx)) {
+                if (Engine.apply(ctx) == ApplyResult.Done) say("Photo retirée. L'écran de verrouillage affiche maintenant une autre photo.")
+            } else {
+                say("Photo retirée. C'était la dernière : ajoute une photo pour remplacer celle de l'écran de verrouillage.")
+            }
+        }
         refreshNow()
         loadThumbs()
         requestPreview()

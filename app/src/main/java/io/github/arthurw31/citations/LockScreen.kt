@@ -57,6 +57,10 @@ object Photo {
     fun lastDay(ctx: Context): String? = prefs(ctx).getString("lastDay", null)
     fun setLastDay(ctx: Context, day: String) = prefs(ctx).edit().putString("lastDay", day).apply()
 
+    /** Photo réellement installée sur l'écran de verrouillage (peut différer de l'aperçu). */
+    fun applied(ctx: Context): String? = prefs(ctx).getString("applied", null)
+    fun setApplied(ctx: Context, name: String) = prefs(ctx).edit().putString("applied", name).apply()
+
     fun select(ctx: Context, name: String) {
         prefs(ctx).edit().putString("current", name).apply()
     }
@@ -140,7 +144,8 @@ object Engine {
     fun apply(ctx: Context): ApplyResult {
         val repo = QuoteRepository(ctx)
         val quote = repo.current() ?: repo.next(Schedule.current(SettingsStore(ctx)).second.word) ?: return ApplyResult.NoQuote
-        val photo = Photo.load(ctx) ?: return ApplyResult.NoPhoto
+        val photoFile = Photo.current(ctx) ?: return ApplyResult.NoPhoto
+        val photo = Photo.load(ctx, 1, photoFile) ?: return ApplyResult.NoPhoto
         return try {
             val size = Screen.size(ctx)
             val settings = SettingsStore(ctx)
@@ -153,6 +158,7 @@ object Engine {
             // FLAG_LOCK : seul l'écran de verrouillage change, l'écran d'accueil garde son fond.
             wm.setBitmap(image, null, true, WallpaperManager.FLAG_LOCK)
             image.recycle()
+            Photo.setApplied(ctx, photoFile.name)
             settings.lastApplied = System.currentTimeMillis()
             ApplyResult.Done
         } catch (e: Exception) {
