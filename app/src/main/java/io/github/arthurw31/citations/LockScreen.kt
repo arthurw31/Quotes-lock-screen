@@ -24,7 +24,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Tes photos de fond, copiées dans l'appli (aucune permission d'accès aux fichiers nécessaire).
+ * Tes photos de fond, copiées dans l'appli.
  * Il peut y en avoir plusieurs : l'appli en change chaque nuit, ou quand tu en touches une dans la galerie.
  */
 object Photo {
@@ -83,7 +83,12 @@ object Photo {
         p.edit().putString("current", next.name).putStringSet("seen", seen).apply()
     }
 
-    fun import(ctx: Context, uri: Uri): Boolean = runCatching {
+    /** Photo déjà copiée depuis cette adresse de la galerie, si elle est toujours dans l'appli. */
+    fun fromSource(ctx: Context, uri: Uri): String? =
+        prefs(ctx).getString("from:$uri", null)?.takeIf { File(dir(ctx), it).exists() }
+
+    /** Copie une photo dans l'appli et renvoie son nom, ou null si elle est illisible. */
+    fun import(ctx: Context, uri: Uri): String? = runCatching {
         val source = ImageDecoder.createSource(ctx.contentResolver, uri)
         val bmp = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -97,8 +102,10 @@ object Photo {
         val tmp = File(dir(ctx), "$name.tmp")
         tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
         bmp.recycle()
-        tmp.renameTo(File(dir(ctx), name))
-    }.getOrDefault(false)
+        check(tmp.renameTo(File(dir(ctx), name)))
+        prefs(ctx).edit().putString("from:$uri", name).apply()
+        name
+    }.getOrNull()
 
     fun remove(ctx: Context, name: String) {
         if (current(ctx)?.name == name) advance(ctx)

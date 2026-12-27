@@ -65,6 +65,8 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all { test ->
+            // Un processus par classe : les tests d'écran ne se gênent pas entre eux.
+            test.setForkEvery(1)
             test.systemProperty("robolectric.graphicsMode", "NATIVE")
             System.getenv("RENDER_OUT")?.let { test.systemProperty("renderOut", it) }
             System.getenv("ROBOLECTRIC_REPO_URL")?.let { test.systemProperty("robolectric.dependency.repo.url", it) }

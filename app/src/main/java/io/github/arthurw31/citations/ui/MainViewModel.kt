@@ -9,6 +9,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.arthurw31.citations.Appearance
 import io.github.arthurw31.citations.ApplyResult
+import io.github.arthurw31.citations.DeviceGallery
+import io.github.arthurw31.citations.DevicePhoto
 import io.github.arthurw31.citations.Engine
 import io.github.arthurw31.citations.Schedule
 import io.github.arthurw31.citations.HistoryEntry
@@ -39,6 +41,10 @@ data class UiState(
     /** Noms des photos de fond, et celle affichée en ce moment. */
     val photos: List<String> = emptyList(),
     val currentPhoto: String? = null,
+    /** Photos de la galerie du téléphone (null tant qu'elles ne sont pas chargées). */
+    val devicePhotos: List<DevicePhoto>? = null,
+    /** Dernière photo touchée dans la galerie du téléphone. */
+    val pickedUri: Uri? = null,
     val rotatePhotos: Boolean = true,
     val current: Quote? = null,
     val info: QuotesInfo? = null,
@@ -172,7 +178,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Ajoute une ou plusieurs photos (par exemple toutes tes photos de Shanghai). */
     fun addPhotos(uris: List<Uri>) = work {
         // La galerie se remplit au fur et à mesure.
-        val ok = uris.count { uri -> Photo.import(ctx, uri).also { if (it) refreshNow() } }
+        val ok = uris.count { uri -> (Photo.import(ctx, uri) != null).also { if (it) refreshNow() } }
         requestPreview()
         when {
             ok == 0 -> say("Impossible de lire ces images.")
@@ -183,6 +189,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Installe la photo touchée dans la galerie sur l'écran de verrouillage. */
     fun usePhoto(name: String) {
+        _ui.update { it.copy(pickedUri = null) }
+        install(name)
+    }
+
+    fun loadDevicePhotos() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val list = DeviceGallery.load(ctx)
+            _ui.update { it.copy(devicePhotos = list) }
+        }
+    }
+
+    /** Installe une photo de la galerie du téléphone ; elle rejoint aussi « Mes fonds ». */
+    fun useDevicePhoto(uri: Uri) {
+        _ui.update { it.copy(pickedUri = uri) }
+        work {
+            val name = wallpaperLock.withLock {
+                if (_ui.value.pickedUri != uri) return@work
+                Photo.fromSource(ctx, uri) ?: Photo.import(ctx, uri)
+            }
+            when {
+                name == null -> {
+                    _ui.update { if (it.pickedUri == uri) it.copy(pickedUri = null) else it }
+                    say("Impossible de lire cette image.")
+                }
+                // Une autre photo a été touchée pendant la copie : c'est elle qui compte.
+                _ui.value.pickedUri == uri -> install(name)
+            }
+        }
+    }
+
+    suspend fun loadDeviceThumb(uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+        DeviceGallery.thumbnail(ctx, uri)?.also { thumbCache.put(uri.toString(), it) }
+    }
+
+    private fun install(name: String) {
         // Le choix est enregistré tout de suite, pour qu'aucun rafraîchissement en cours ne l'efface.
         Photo.select(ctx, name)
         // Il vaut jusqu'à la nuit prochaine, même si le tirage du jour n'a pas encore eu lieu.

@@ -34,10 +34,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,10 +56,27 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-/** Mini galerie : toucher une photo l'installe tout de suite sur l'écran de verrouillage. */
-@OptIn(ExperimentalFoundationApi::class)
+/** Onglet Photos : « Mes fonds » (photos de l'appli) ou « Toute ma galerie » (photos du téléphone). */
 @Composable
 fun GalleryScreen(vm: MainViewModel, state: UiState) {
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            listOf("Mes fonds", "Toute ma galerie").forEachIndexed { i, label ->
+                SegmentedButton(
+                    selected = page == i, onClick = { page = i },
+                    shape = SegmentedButtonDefaults.itemShape(i, 2)
+                ) { Text(label) }
+            }
+        }
+        if (page == 0) MyPhotos(vm, state) else DeviceGalleryScreen(vm, state)
+    }
+}
+
+/** Toucher une photo l'installe tout de suite sur l'écran de verrouillage. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MyPhotos(vm: MainViewModel, state: UiState) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
         if (uris.isNotEmpty()) vm.addPhotos(uris)
     }
@@ -101,7 +122,7 @@ fun GalleryScreen(vm: MainViewModel, state: UiState) {
         }
         itemsIndexed(photos, key = { _, name -> name }) { index, name ->
             PhotoCell(
-                vm, name,
+                vm.cachedThumb(name), { vm.loadThumb(name) }, name,
                 label = "Photo ${index + 1}",
                 isSelected = name == state.currentPhoto,
                 modifier = Modifier.combinedClickable(
@@ -131,9 +152,12 @@ fun GalleryScreen(vm: MainViewModel, state: UiState) {
 }
 
 @Composable
-private fun PhotoCell(vm: MainViewModel, name: String, label: String, isSelected: Boolean, modifier: Modifier) {
+fun PhotoCell(
+    cached: Bitmap?, load: suspend () -> Bitmap?, key: String,
+    label: String, isSelected: Boolean, modifier: Modifier
+) {
     // Chaque miniature est chargée seulement quand elle arrive à l'écran.
-    val thumb by produceState<Bitmap?>(vm.cachedThumb(name), name) { if (value == null) value = vm.loadThumb(name) }
+    val thumb by produceState(cached, key) { if (value == null) value = load() }
     val shape = RoundedCornerShape(12.dp)
     Box(
         Modifier.fillMaxWidth().aspectRatio(0.75f).clip(shape)
