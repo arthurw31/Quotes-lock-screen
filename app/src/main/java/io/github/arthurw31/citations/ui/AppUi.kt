@@ -1,15 +1,6 @@
 package io.github.arthurw31.citations.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FormatQuote
-import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -73,6 +64,7 @@ import io.github.arthurw31.citations.Appearance
 import io.github.arthurw31.citations.ColorChoice
 import io.github.arthurw31.citations.FontChoice
 import io.github.arthurw31.citations.TextAlignChoice
+import kotlinx.coroutines.flow.collectLatest
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,7 +75,7 @@ fun CitationsAppUi(vm: MainViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
-        vm.messages.collect { snackbar.showSnackbar(it) }
+        vm.messages.collectLatest { snackbar.showSnackbar(it) }
     }
 
     Scaffold(
@@ -106,6 +98,10 @@ fun CitationsAppUi(vm: MainViewModel) {
                 )
                 NavigationBarItem(
                     selected = tab == 1, onClick = { tab = 1 },
+                    icon = { Icon(Icons.Outlined.PhotoLibrary, null) }, label = { Text("Photos") }
+                )
+                NavigationBarItem(
+                    selected = tab == 2, onClick = { tab = 2 },
                     icon = { Icon(Icons.Outlined.FormatQuote, null) }, label = { Text("Citations") }
                 )
             }
@@ -113,17 +109,19 @@ fun CitationsAppUi(vm: MainViewModel) {
         snackbarHost = { SnackbarHost(snackbar) }
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            if (tab == 0) AppearanceScreen(vm, state, preview) else QuotesScreen(vm, state)
+            when (tab) {
+                0 -> AppearanceScreen(vm, state, preview, openGallery = { tab = 1 })
+                1 -> GalleryScreen(vm, state)
+                else -> QuotesScreen(vm, state)
+            }
         }
     }
 }
 
 @Composable
-private fun AppearanceScreen(vm: MainViewModel, state: UiState, preview: android.graphics.Bitmap?) {
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
-        if (uris.isNotEmpty()) vm.addPhotos(uris)
-    }
-    val thumbs by vm.thumbs.collectAsStateWithLifecycle()
+private fun AppearanceScreen(
+    vm: MainViewModel, state: UiState, preview: android.graphics.Bitmap?, openGallery: () -> Unit
+) {
     var showClock by rememberSaveable { mutableStateOf(true) }
     val a = state.appearance
     fun set(block: Appearance.() -> Appearance) = vm.updateAppearance(a.block())
@@ -134,29 +132,19 @@ private fun AppearanceScreen(vm: MainViewModel, state: UiState, preview: android
     ) {
         PreviewCard(preview, state.screenRatio, showClock, vm::moveQuote, vm::endMove)
         Spacer(Modifier.height(16.dp))
-        if (state.photos.isNotEmpty()) {
-            PhotoStrip(state, thumbs, onSelect = vm::selectPhoto, onRemove = vm::removePhoto)
-            Spacer(Modifier.height(12.dp))
-        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = {
-                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }) {
-                Icon(Icons.Outlined.Image, null)
+            OutlinedButton(onClick = openGallery) {
+                Icon(Icons.Outlined.PhotoLibrary, null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (state.hasPhoto) "Ajouter des photos" else "Choisir mes photos")
+                Text("Choisir une photo")
             }
             Button(onClick = vm::applyNow, enabled = state.hasPhoto && !state.busy) {
                 Text("Appliquer")
             }
         }
-        if (state.photos.size > 1) {
-            SwitchRow("Nouvelle photo au hasard chaque nuit (2 h)", state.rotatePhotos) { vm.setRotatePhotos(it) }
-            Hint("Touche une miniature pour l'afficher maintenant (elle restera jusqu'à la nuit suivante), ou la croix pour la retirer.")
-        }
         Hint("Fais glisser ton doigt sur l'aperçu pour déplacer le texte là où il est le plus lisible.")
         if (!state.hasPhoto) {
-            Hint("Commence par choisir une ou plusieurs photos (tu peux en sélectionner plusieurs d'un coup). L'écran d'accueil ne sera pas modifié.")
+            Hint("Commence par ajouter des photos dans l'onglet Photos.")
         } else {
             Hint("Les réglages sont enregistrés tout de suite. Appuie sur Appliquer pour mettre à jour l'écran de verrouillage.")
         }
@@ -221,44 +209,6 @@ private fun PreviewCard(
     }
 }
 
-/** Rangée de miniatures : la photo affichée est encadrée, la croix la retire. */
-@Composable
-private fun PhotoStrip(
-    state: UiState, thumbs: Map<String, android.graphics.Bitmap>,
-    onSelect: (String) -> Unit, onRemove: (String) -> Unit
-) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        items(state.photos, key = { it }) { name ->
-            val selected = name == state.currentPhoto
-            Box(
-                Modifier.width(56.dp).aspectRatio(state.screenRatio)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(
-                        if (selected) 3.dp else 0.dp,
-                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        RoundedCornerShape(10.dp)
-                    )
-                    .clickable { onSelect(name) }
-            ) {
-                thumbs[name]?.let {
-                    Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                }
-                Box(
-                    Modifier.align(Alignment.TopEnd).padding(3.dp).size(20.dp)
-                        .clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.55f))
-                        .clickable { onRemove(name) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Outlined.Close, "Retirer", tint = Color.White, modifier = Modifier.size(14.dp))
-                }
-            }
-        }
-    }
-    Text("${state.photos.size} photo" + if (state.photos.size > 1) "s" else "",
-        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 4.dp))
-}
-
 @Composable
 fun Section(title: String) {
     Spacer(Modifier.height(20.dp))
@@ -306,7 +256,7 @@ fun <T> Choices(label: String, options: List<T>, selected: T, name: (T) -> Strin
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

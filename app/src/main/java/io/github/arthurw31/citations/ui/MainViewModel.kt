@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.PowerManager
+import android.util.LruCache
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.arthurw31.citations.Appearance
@@ -26,6 +27,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class UiState(
@@ -67,9 +70,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var previewPhoto: Bitmap? = null
     @Volatile private var previewPhotoName: String? = null
 
-    /** Miniatures des photos, chargées en petit pour la rangée de l'onglet Apparence. */
-    private val _thumbs = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
-    val thumbs: StateFlow<Map<String, Bitmap>> = _thumbs
+    /** Miniatures de la galerie, gardées en mémoire dans une limite raisonnable (environ 48 Mo). */
+    private val thumbCache = object : LruCache<String, Bitmap>(48 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024
+    }
+
+    /** Une seule installation de fond à la fois, pour que la dernière photo touchée gagne toujours. */
+    private val wallpaperLock = Mutex()
 
     // Les demandes d'aperçu sont fusionnées : pendant un glissement, on dessine toujours
     // l'état le plus récent sans interrompre le dessin en cours (rendu fluide).
@@ -83,7 +90,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Engine.markCurrentSlot(ctx)
             }
             refreshNow()
-            loadThumbs()
             requestPreview()
         }
     }
@@ -165,8 +171,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ajoute une ou plusieurs photos (par exemple toutes tes photos de Shanghai). */
     fun addPhotos(uris: List<Uri>) = work {
-        val ok = uris.count { Photo.import(ctx, it) }
-        loadThumbs()
+        // La galerie se remplit au fur et à mesure.
+        val ok = uris.count { uri -> Photo.import(ctx, uri).also { if (it) refreshNow() } }
         requestPreview()
         when {
             ok == 0 -> say("Impossible de lire ces images.")
@@ -175,11 +181,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Choisit la photo affichée maintenant (aperçu), à appliquer ensuite. */
-    fun selectPhoto(name: String) = work {
+    /** Installe la photo touchée dans la galerie sur l'écran de verrouillage. */
+    fun usePhoto(name: String) {
+        // Le choix est enregistré tout de suite, pour qu'aucun rafraîchissement en cours ne l'efface.
         Photo.select(ctx, name)
-        refreshNow()
+        // Il vaut jusqu'à la nuit prochaine, même si le tirage du jour n'a pas encore eu lieu.
+        Photo.setLastDay(ctx, Schedule.photoDay())
+        _ui.update { it.copy(currentPhoto = name) }
         requestPreview()
+        work {
+            wallpaperLock.withLock {
+                // Si une autre photo a été touchée entre-temps, on n'installe que la dernière.
+                if (Photo.current(ctx)?.name == name) report(Engine.apply(ctx))
+            }
+        }
     }
 
     fun removePhoto(name: String) = work {
@@ -193,8 +208,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 say("Photo retirée. C'était la dernière : ajoute une photo pour remplacer celle de l'écran de verrouillage.")
             }
         }
+        thumbCache.remove(name)
         refreshNow()
-        loadThumbs()
         requestPreview()
     }
 
@@ -202,11 +217,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         settings.rotatePhotos = on
     }
 
-    private fun loadThumbs() {
-        val names = Photo.all(ctx)
-        val current = _thumbs.value
-        _thumbs.value = names.associate { f -> f.name to (current[f.name] ?: Photo.load(ctx, 16, f)) }
-            .filterValues { it != null }.mapValues { it.value!! }
+    fun cachedThumb(name: String): Bitmap? = thumbCache.get(name)
+
+    suspend fun loadThumb(name: String): Bitmap? = withContext(Dispatchers.IO) {
+        Photo.thumbnail(ctx, name)?.also { thumbCache.put(name, it) }
     }
 
     fun applyNow() = work {

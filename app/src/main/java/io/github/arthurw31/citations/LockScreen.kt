@@ -25,7 +25,7 @@ import kotlin.math.min
 
 /**
  * Tes photos de fond, copiées dans l'appli (aucune permission d'accès aux fichiers nécessaire).
- * Il peut y en avoir plusieurs : l'appli en change à chaque nouvel élément affiché.
+ * Il peut y en avoir plusieurs : l'appli en change chaque nuit, ou quand tu en touches une dans la galerie.
  */
 object Photo {
     private const val MAX_SIDE = 3200
@@ -71,14 +71,15 @@ object Photo {
         if (list.size < 2) return
         val p = prefs(ctx)
         val currentName = current(ctx)?.name
-        var seen = p.getStringSet("seen", emptySet())!!.toMutableSet()
-        var pool = list.filter { it.name != currentName && it.name !in seen }
+        // La photo affichée compte comme vue, même si elle a été choisie à la main.
+        var seen = p.getStringSet("seen", emptySet())!! + setOfNotNull(currentName)
+        var pool = list.filter { it.name !in seen }
         if (pool.isEmpty()) {
-            seen = mutableSetOf()
+            seen = setOfNotNull(currentName)
             pool = list.filter { it.name != currentName }
         }
         val next = pool.random()
-        seen += next.name
+        seen = seen + next.name
         p.edit().putString("current", next.name).putStringSet("seen", seen).apply()
     }
 
@@ -103,6 +104,19 @@ object Photo {
         if (current(ctx)?.name == name) advance(ctx)
         File(dir(ctx), name).delete()
         if (prefs(ctx).getString("current", null) == name) prefs(ctx).edit().remove("current").apply()
+    }
+
+    /** Petite version d'une photo, pour la galerie. */
+    fun thumbnail(ctx: Context, name: String): Bitmap? {
+        val f = File(dir(ctx), name)
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.absolutePath, opts)
+        var sample = 1
+        while (min(opts.outWidth, opts.outHeight) / (sample * 2) >= 360) sample *= 2
+        opts.inJustDecodeBounds = false
+        opts.inSampleSize = sample
+        opts.inPreferredConfig = Bitmap.Config.RGB_565
+        return BitmapFactory.decodeFile(f.absolutePath, opts)
     }
 
     fun load(ctx: Context, sampleSize: Int = 1, file: File? = current(ctx)): Bitmap? {

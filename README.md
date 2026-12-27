@@ -23,8 +23,8 @@ Android ne permet pas à une appli d'écrire directement sur l'écran de verroui
 ## 2. Régler l'appli (une seule fois)
 
 1. Ouvre **Citations**.
-2. Onglet **Apparence** : touche **Choisir mes photos** et sélectionne une ou plusieurs photos (par exemple toutes tes photos de voyage). L'appli prend une nouvelle photo au hasard chaque nuit vers 2 h ; une rangée de miniatures permet d'en choisir une ou d'en retirer.
-3. Fais glisser ton doigt sur l'aperçu pour placer la citation à l'endroit le plus lisible de ta photo (la position est retenue). ajuste ensuite la taille, la police, la couleur, l'ombrage autour de la citation et le voile. L'aperçu montre aussi l'horloge pour vérifier que rien ne se chevauche.
+2. Onglet **Photos** : touche **Ajouter** et sélectionne une ou plusieurs photos. Touche ensuite une photo de la galerie pour la mettre sur l'écran de verrouillage (appui long pour la retirer). Par défaut, l'appli en tire une nouvelle au hasard chaque nuit vers 2 h.
+3. Onglet **Apparence** : fais glisser ton doigt sur l'aperçu pour placer la citation à l'endroit le plus lisible de ta photo (la position est retenue). ajuste ensuite la taille, la police, la couleur, l'ombrage autour de la citation et le voile. L'aperçu montre aussi l'horloge pour vérifier que rien ne se chevauche.
 4. Touche **Appliquer**, puis verrouille ton téléphone pour voir le résultat.
 5. Onglet **Citations**, carte « Fonctionnement en arrière-plan » :
    * touche **Autoriser** pour que l'appli fonctionne sans restriction de batterie (sinon Android peut retarder le changement de citation d'un jour ou plus si tu n'ouvres jamais l'appli) ;

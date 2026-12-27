@@ -37,7 +37,7 @@ class PhotoTest {
         listOf("a.jpg", "b.jpg", "c.jpg", "d.jpg").forEach { writeJpeg(File(dir, it)) }
         val first = Photo.current(ctx)!!.name
         val seen = mutableSetOf(first)
-        repeat(3) {
+        repeat(3) { _ ->
             val before = Photo.current(ctx)!!.name
             Photo.advance(ctx)
             val after = Photo.current(ctx)!!.name
